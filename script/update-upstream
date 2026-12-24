@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""
+Synchronise the packaged Datasette Lite files with a pinned upstream commit.
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from urllib.request import urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+UPSTREAM = ROOT / "upstream"
+VERSION = UPSTREAM / "version.txt"
+ORIGINAL = UPSTREAM / "original"
+PATCHES = UPSTREAM / "patches"
+OUTPUT = ROOT / "src/datasette_lite_builder/jinja_templates/upstream"
+FILES = ("index.html", "shell.js", "sw.js", "webworker.js", "LICENSE")
+
+
+def packaged_file(name: str) -> Path:
+    return OUTPUT / ("base_lite_index.html" if name == "index.html" else name)
+
+
+def download(commit: str, destination: Path) -> None:
+    for name in FILES:
+        url = f"https://raw.githubusercontent.com/simonw/datasette-lite/{commit}/{name}"
+        print(f"Fetching {url}")
+        with urlopen(url, timeout=30) as response:
+            (destination / name).write_bytes(response.read())
+
+
+def refresh_patches(destination: Path) -> None:
+    """
+    Capture edits to the packaged templates relative to the pristine files.
+    """
+    for name in FILES:
+        if name == "LICENSE":
+            continue
+        patch = destination / f"{Path(name).stem}.patch"
+        diff = difflib.unified_diff(
+            (ORIGINAL / name).read_text(encoding="utf-8").splitlines(keepends=True),
+            packaged_file(name).read_text(encoding="utf-8").splitlines(keepends=True),
+            fromfile=f"a/{name}",
+            tofile=f"b/{name}",
+        )
+        contents = "".join(diff)
+        if contents:
+            patch.write_text(contents, encoding="utf-8", newline="\n")
+
+
+def sync(original: Path, patches: Path, staged: Path, *, check: bool) -> None:
+    """
+    Apply every patch in isolation before touching any packaged file.
+    """
+    shutil.copytree(original, staged)
+    for patch in sorted(patches.glob("*.patch")):
+        subprocess.run(["git", "apply", str(patch)], cwd=staged, check=True)
+    changed = [
+        name
+        for name in FILES
+        if not packaged_file(name).is_file()
+        or (staged / name).read_bytes() != packaged_file(name).read_bytes()
+    ]
+    if check and changed:
+        raise SystemExit("Out of sync: " + ", ".join(changed))
+    for name in changed:
+        shutil.copyfile(staged / name, packaged_file(name))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument(
+        "--check", action="store_true", help="Verify packaged files offline"
+    )
+    options.add_argument(
+        "--apply", action="store_true", help="Rebuild packaged files offline"
+    )
+    options.add_argument(
+        "--refresh-patches", action="store_true", help="Capture edits to packaged files"
+    )
+    options.add_argument(
+        "--commit", help="Fetch a new full commit SHA instead of the pinned revision"
+    )
+    args = parser.parse_args()
+    commit = args.commit if args.commit is not None else VERSION.read_text().strip()
+    if not re.fullmatch("[0-9a-f]{40}", commit):
+        parser.error("Expected a full lowercase Git commit SHA")
+    with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory)
+        original = ORIGINAL
+        patches = PATCHES
+        if args.refresh_patches:
+            patches = work / "patches"
+            patches.mkdir()
+            refresh_patches(patches)
+        elif not (args.check or args.apply):
+            original = work / "original"
+            original.mkdir()
+            download(commit, original)
+        sync(
+            original,
+            patches,
+            work / "patched",
+            check=args.check or args.refresh_patches,
+        )
+        if args.refresh_patches:
+            for patch in patches.glob("*.patch"):
+                shutil.copyfile(patch, PATCHES / patch.name)
+            for patch in PATCHES.glob("*.patch"):
+                if not (patches / patch.name).exists():
+                    patch.unlink()
+        if original != ORIGINAL:
+            for name in FILES:
+                shutil.copyfile(original / name, ORIGINAL / name)
+            VERSION.write_text(commit + "\n")
+    print(f"Datasette Lite files match {commit} plus local patches.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise SystemExit(str(error)) from error

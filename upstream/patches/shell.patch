@@ -1,0 +1,164 @@
+--- a/shell.js
++++ b/shell.js
+@@ -1,3 +1,4 @@
++// Modified by Datasette Lite Builder for theme settings, analytics and release pin.
+ // shell.js - the Datasette Lite "shell" page logic.
+ //
+ // Datasette Lite runs the real Datasette ASGI application in Pyodide, in a Web
+@@ -25,43 +26,18 @@
+ const APP_BASE = SCOPE_PATH + "app/" + SESSION + "/";
+ const APP_ROOT = APP_BASE.slice(0, -1);
+ 
+-const githubUrl = /^https:\/\/github.com\/(.*)\/(.*)\/blob\/(.*)(\?raw=true)?$/;
+-const gistUrl = /^https:\/\/gist.github.com\/(.*)\/(.*)$/;
+-
+-function fixUrl(url) {
+-  if (!url) {
+-    return url;
+-  }
+-  const githubMatch = githubUrl.exec(url);
+-  if (githubMatch) {
+-    return `https://raw.githubusercontent.com/${githubMatch[1]}/${githubMatch[2]}/${githubMatch[3]}`;
+-  }
+-  const gistMatch = gistUrl.exec(url);
+-  if (gistMatch) {
+-    return `https://gist.githubusercontent.com/${gistMatch[1]}/${gistMatch[2]}/raw`;
+-  }
+-  return url;
+-}
++import {publishedFile, validateStartup} from "./publishing.js";
+ 
+ const urlParams = new URLSearchParams(location.search);
+ // What the worker is started with. Replaced when Datasette is restarted with
+ // different plugins - see restartWithInstalls()
+ let startup = {
+   type: "startup",
+-  ref: urlParams.get("ref"),
+-  sqlite: urlParams.get("sqlite"),
+-  sqliteUrls: urlParams.getAll("url").map(fixUrl),
+-  memory: !!urlParams.get("memory"),
++  ref: document.querySelector("script[data-datasette]").dataset.datasette,
++  sqliteUrls: urlParams.getAll("url"),
+   data: urlParams.get("data") === "1",
+   export: urlParams.get("export") === "1",
+-  metadataUrl: fixUrl(urlParams.get("metadata")),
+-  configUrl: fixUrl(urlParams.get("config")),
+-  csvUrls: urlParams.getAll("csv").map(fixUrl),
+-  sqlUrls: urlParams.getAll("sql").map(fixUrl),
+-  jsonUrls: urlParams.getAll("json").map(fixUrl),
+-  repos: urlParams.getAll("repo"),
+-  parquetUrls: urlParams.getAll("parquet").map(fixUrl),
+-  installUrls: urlParams.getAll("install"),
++  installUrls: [],
+   // ?pk=table.column and ?fk=table.column:other_table, any number of times,
+   // or ?fk=auto - primary and foreign keys for the imported tables, see
+   // "Relationships" in webworker.js
+@@ -69,15 +45,17 @@
+   fks: urlParams.getAll("fk"),
+   // ?label=table.column - the column shown for that table's rows
+   labels: urlParams.getAll("label"),
+-  // ?s.key=value, any number of times: the same as datasette -s key value
+-  configPairs: [...urlParams].filter(([key]) => key.startsWith("s.") && key.length > 2)
+-    .map(([key, value]) => [key.slice(2), value]),
+-  root: !!urlParams.get("root"),
+   baseUrl: APP_BASE,
+ };
+ 
+-const useAnalytics = (location.hostname == "lite.datasette.io") && (urlParams.get("analytics") != "off");
+-useAnalytics && plausible("pageview");
++// Builder theme hooks run on the host page before this module starts.
++const {initialUrl, ...themeSettings} = processedParams;
++Object.assign(startup, themeSettings);
++if (initialUrl !== startup.sqliteUrls[0]) {
++  startup.sqliteUrls = initialUrl ? [initialUrl] : [];
++}
++const useAnalytics = typeof getUseAnalytics === "function" && getUseAnalytics();
++if (useAnalytics) registerHomePageView();
+ 
+ const frame = document.getElementById("datasette");
+ function escapeHtml(unsafe) {
+@@ -355,7 +333,7 @@
+   });
+ }
+ let workerReady;
+-({worker: datasetteWorker, ready: workerReady} = startWorker(startup, showStep));
++
+ 
+ // Have the worker answer a request, replying on port. stream says whether the
+ // service worker can take the response in pieces - one from an older release
+@@ -544,7 +522,7 @@
+     enhanceDocument(doc);
+   }
+   if (!firstLoad) {
+-    useAnalytics && plausible("pageview", {u: location.href.replace("?", "").replace("#", "/")});
++    if (useAnalytics) registerPageView(location.href);
+   }
+   firstLoad = false;
+ });
+@@ -631,7 +609,7 @@
+       ev.preventDefault();
+       // Close the menu the link is in
+       link.closest("details").open = false;
+-      openManagePlugins(doc, link);
++      window.alert("Plugin installation is disabled for published sites.");
+       return;
+     }
+     if (
+@@ -1116,7 +1094,7 @@
+ 
+ async function checkUrl(url, contentTypes) {
+   try {
+-    const response = await fetch(url, {method: "HEAD"});
++    const response = await fetch(url, {method: "HEAD", redirect: "error", credentials: "omit"});
+     if (response.status != 200) {
+       return false;
+     }
+@@ -1150,7 +1128,6 @@
+     prompt: "Enter a full URL to a Parquet file",
+     param: "parquet",
+   },
+-  {id: "sql-url", label: "Load SQL", prompt: "Enter a full URL to a SQL file", param: "sql"},
+ ];
+ 
+ // Styled after Datasette 1.0's "quiet buttons" (Export data, View and edit
+@@ -1201,7 +1178,7 @@
+ // loading screen - there is no need to wait for Datasette to start before
+ // loading something else, and after a failed load they are the way out.
+ function addLoadButtons(doc, parent) {
+-  if (doc.getElementById("load-custom")) {
++  if (!document.getElementById("shell-footer") || doc.getElementById("load-custom")) {
+     return;
+   }
+   const form = doc.createElement("form");
+@@ -1216,8 +1193,13 @@
+     button.textContent = fileType.label;
+     button.addEventListener("click", async (ev) => {
+       ev.preventDefault();
+-      const url = fixUrl(window.prompt(fileType.prompt));
+-      if (!url) {
++      const value = window.prompt(fileType.prompt);
++      if (!value) return;
++      let url;
++      try {
++        url = publishedFile(fileType.param, value);
++      } catch (error) {
++        window.alert(error.message);
+         return;
+       }
+       const valid = await checkUrl(url, fileType.mimes);
+@@ -1289,6 +1271,15 @@
+ addLoadButtons(document, document.getElementById("shell-footer"));
+ 
+ async function main() {
++  if (startup.error) throw new Error(startup.error);
++  const disabled = new Set(["install", "sql", "root", "config", "sqlite", "repo", "ref"]);
++  for (const key of urlParams.keys()) {
++    if (disabled.has(key) || key.startsWith("s.")) {
++      throw new Error("This option is disabled for published sites: " + key);
++    }
++  }
++  validateStartup(startup);
++  ({worker: datasetteWorker, ready: workerReady} = startWorker(startup, showStep));
+   await Promise.all([registerServiceWorker(), workerReady]);
+   navigateFrame(pathFromHash(), false);
+   document.body.classList.add("ready");
