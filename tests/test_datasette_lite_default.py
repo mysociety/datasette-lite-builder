@@ -1,52 +1,48 @@
-from playwright.sync_api import Browser, Page, expect
-from subprocess import Popen, PIPE
-import pathlib
-import pytest
+from __future__ import annotations
+
 import time
+from collections.abc import Iterator
 from http.client import HTTPConnection
 
-from datasette_lite_builder.build import build_all, dir_from_theme
-import tempfile
+import pytest
+from playwright.sync_api import Browser, Page, expect
+
+from datasette_lite_builder.build import dir_from_theme
+from datasette_lite_builder.serve import Rebuilder
+
+pytestmark = pytest.mark.browser
 
 
 @pytest.fixture(scope="module")
-def render_folder():
-    # create new folder persistant folder in tempdir
-
-    with tempfile.TemporaryDirectory() as tmpdirname:
-        theme_dir = dir_from_theme("default")
-        build_all(pathlib.Path(tmpdirname), theme_dir)
-        yield tmpdirname
-
-
-@pytest.fixture(scope="module")
-def static_server(render_folder: str):
-    process = Popen(
-        ["python", "-m", "http.server", "8123", "--directory", render_folder],
-        stdout=PIPE,
+def static_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    preview = Rebuilder(
+        serve_path=tmp_path_factory.mktemp("site"),
+        customization_path=dir_from_theme("default"),
+        port=8123,
+        watch_folders=[],
     )
-    retries = 5
-    while retries > 0:
-        conn = HTTPConnection("localhost:8123")
-        try:
-            conn.request("HEAD", "/")
-            response = conn.getresponse()
-            if response is not None:
-                yield process
-                break
-        except ConnectionRefusedError:
-            time.sleep(1)
-            retries -= 1
-
-    if not retries:
-        raise RuntimeError("Failed to start http server")
-    else:
-        process.terminate()
-        process.wait()
+    preview.rebuild()
+    preview.start_server()
+    try:
+        for _ in range(50):
+            conn = HTTPConnection("localhost", preview.port, timeout=2)
+            try:
+                conn.request("HEAD", "/")
+                if conn.getresponse().status == 200:
+                    break
+            except ConnectionRefusedError:
+                time.sleep(0.1)
+            finally:
+                conn.close()
+        else:
+            raise RuntimeError("Failed to start preview server")
+        yield
+    finally:
+        preview.stop_server()
 
 
 @pytest.fixture(scope="module")
-def dslite(static_server, browser: Browser) -> Page:
+def dslite(static_server: None, browser: Browser) -> Page:
     page = browser.new_page()
     page.goto("http://localhost:8123/")
     loading = page.locator("#loading-indicator")
@@ -56,34 +52,25 @@ def dslite(static_server, browser: Browser) -> Page:
     return page
 
 
-def test_initial_load(dslite: Page):
+def test_initial_load(dslite: Page) -> None:
     expect(dslite.locator("#loading-indicator")).to_have_css("display", "none")
 
 
-def test_has_two_databases(dslite: Page):
-    assert [el.inner_text() for el in dslite.query_selector_all("h2")] == [
-        "fixtures",
-        "content",
-    ]
+def test_has_two_databases(dslite: Page) -> None:
+    frame = dslite.frame_locator("#datasette")
+    expect(frame.locator("h2")).to_have_text(["fixtures", "content"])
 
 
-def test_navigate_to_database(dslite: Page):
-    h2 = dslite.query_selector("h2")
-    assert h2
-    assert h2.inner_text() == "fixtures"
-    h2.query_selector("a").click()
+def test_navigate_to_database(dslite: Page) -> None:
+    frame = dslite.frame_locator("#datasette")
+    frame.locator("h2 a").first.click()
     expect(dslite).to_have_title("fixtures")
-    dslite.query_selector("textarea#sql-editor").fill(
-        "SELECT * FROM no_primary_key limit 1"
-    )
-    dslite.query_selector("input[type=submit]").click()
+    editor = frame.locator(".CodeMirror")
+    editor.click()
+    editor.press("ControlOrMeta+a")
+    dslite.keyboard.insert_text("SELECT * FROM no_primary_key limit 1")
+    frame.locator("form.sql input[type=submit]").click()
     expect(dslite).to_have_title("fixtures: SELECT * FROM no_primary_key limit 1")
-    table = dslite.query_selector("table.rows-and-columns")
-    table_html = "".join(table.inner_html().split())
-    assert table_html == (
-        '<thead><tr><thclass="col-content"scope="col">content</th>'
-        '<thclass="col-a"scope="col">a</th><thclass="col-b"scope="col">b</th>'
-        '<thclass="col-c"scope="col">c</th></tr></thead><tbody><tr>'
-        '<tdclass="col-content">1</td><tdclass="col-a">a1</td>'
-        '<tdclass="col-b">b1</td><tdclass="col-c">c1</td></tr></tbody>'
-    )
+    table = frame.locator("table.rows-and-columns")
+    expect(table.locator("th")).to_have_text(["content", "a", "b", "c"])
+    expect(table.locator("td")).to_have_text(["1", "a1", "b1", "c1"])
