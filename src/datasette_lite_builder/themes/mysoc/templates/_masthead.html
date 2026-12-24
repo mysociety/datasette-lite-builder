@@ -1,0 +1,7 @@
+{% set current_db = database or (databases[0].name if databases else none) %}
+<div class="ms-masthead">
+    <a class="ms-title" href="{{ urls.database(current_db) if current_db else urls.instance() }}">Datasette Explorer</a>
+    <a href="https://data.mysociety.org/datasets/">Datasets</a>
+    <a href="{{ urls.instance() }}">About</a>
+    <a class="ms-logo" href="https://www.mysociety.org">mySociety</a>
+</div>

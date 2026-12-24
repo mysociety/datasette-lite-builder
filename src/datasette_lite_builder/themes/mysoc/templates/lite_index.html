@@ -65,12 +65,37 @@
         display: none;
     }
 
-    #loading-header {
+    body {
+        background: white;
+        color: black;
+        line-height: normal;
+    }
+
+    #shell-content {
+        max-width: none;
+        padding: 0 0.5rem;
+    }
+
+    #shell-content h1 {
+        margin: 0.67em 0;
+        line-height: normal;
+    }
+
+    #loading-indicator {
         text-align: center;
+        overflow-wrap: anywhere;
+    }
+
+    #loading-indicator svg {
+        height: 20vh;
     }
 </style>
 {% endblock %}
 
+
+{% block loading_banner %}{% endblock %}
+{% block loading_note %}{% endblock %}
+{% block loading_spinner %}{% include "loading_spinner.html" %}{% endblock %}
 
 {% block above_loading %}
 <h1 id="loading-header">Loading Datasette</h1>
@@ -98,24 +123,20 @@
 {% block post_params %}
 
 <script>
-    // mysoc param is repo, package, version seperated by a slash
-
-    mysocParam = urlParams.get('mysoc');
-    if (mysocParam) {
-        console.log("processing mysoc data")
-        var [repo, package_name, version] = mysocParam.split('/');
-        mysocUrl = `https://pages.mysociety.org/${repo}/data/${package_name}/${version}/${package_name}.sqlite`;
-        datapackageUrl = `https://pages.mysociety.org/${repo}/data/${package_name}/${version}/datapackage.json`;
-        processedParams.initialUrl = mysocUrl;
-        processedParams.metadataUrl = datapackageUrl;
-        // set repo into
-        document.getElementById("repo-info").innerHTML = `${repo} - ${package_name} - ${version}`;
-        // if no or empty hash, set to package_name
-        if (!location.hash) {
-            location.hash = package_name;
+    if (urlParams.has("mysoc")) {
+        const parts = urlParams.get("mysoc").split("/");
+        const [repo, dataset, version] = parts;
+        if (urlParams.getAll("mysoc").length !== 1 || parts.length !== 3 ||
+            !/^[a-zA-Z0-9_-]+$/.test(repo) || !/^[a-zA-Z0-9_-]+$/.test(dataset) ||
+            !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(version)) {
+            processedParams.error = "Expected a mySociety repository, package and version.";
+        } else {
+            const base = `https://pages.mysociety.org/${repo}/data/${dataset}/${version}/`;
+            processedParams.initialUrl = base + dataset + ".sqlite";
+            processedParams.metadataUrl = base + "datapackage.json";
+            document.getElementById("repo-info").textContent = parts.join(" - ");
+            if (!location.hash) location.hash = dataset;
         }
     }
-
 </script>
-
 {% endblock post_params %}

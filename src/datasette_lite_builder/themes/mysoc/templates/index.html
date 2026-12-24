@@ -17,8 +17,9 @@
 <ul>
     {% for table in database.tables_and_views_truncated %}
     <li>
-    <a href="{{ urls.table(database.name, table.name) }}"{% if table.count %} title="{{ table.count }} rows"{% endif %}>{{ table.name }}</a>{% if table.private %} 🔒{% endif %}{% endfor %}</p>
+    <a href="{{ urls.table(database.name, table.name) }}"{% if table.count %} title="{{ table.count }} rows"{% endif %}>{{ table.name }}</a>{% if table.private %} 🔒{% endif %}
     </li>
+    {% endfor %}
 </ul>
 {% endfor %}
 

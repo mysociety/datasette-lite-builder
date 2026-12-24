@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}{{ metadata.title or table }}: {% if count or count == 0 %}{{ "{:,}".format(count) }} row{% if count == 1 %}{% else %}s{% endif %}{% endif %}{% if human_description_en %} {{ human_description_en }}{% endif %}{% endblock %}
+{% block title %}{{ metadata.title or table }}: {% if filtered_table_rows_count or filtered_table_rows_count == 0 %}{{ "{:,}".format(filtered_table_rows_count) }} row{% if filtered_table_rows_count == 1 %}{% else %}s{% endif %}{% endif %}{% if human_description_en %} {{ human_description_en }}{% endif %}{% endblock %}
 
 {% block extra_head %}
 {{- super() -}}
@@ -48,10 +48,10 @@
 
 {% block description_source_license %}{% include "_description_source_license.html" %}{% endblock %}
 
-<hr />
+
 </div>
 
-<h2>Filters</h2>
+<h2 class="filters-heading">Filters</h2>
 <form class="filters" action="{{ urls.table(database, table) }}" method="get">
     {% if supports_search %}
         <div class="search-row"><label for="_search">Search:</label><input id="_search" type="search" name="_search" value="{{ search }}"></div>
@@ -59,36 +59,36 @@
     {% for column, lookup, value in filters.selections() %}
         <div class="filter-row">
             <div class="select-wrapper">
-                <select name="_filter_column_{{ loop.index }}">
+                <select aria-label="Column" name="_filter_column_{{ loop.index }}">
                     <option value="">- remove filter -</option>
                     {% for c in filter_columns %}
                           <option{% if c == column %} selected{% endif %}>{{ c }}</option>
                     {% endfor %}
                 </select>
             </div><div class="select-wrapper filter-op">
-                <select name="_filter_op_{{ loop.index }}">
+                <select aria-label="Condition" name="_filter_op_{{ loop.index }}">
                     {% for key, display, no_argument in filters.lookups() %}
                         <option value="{{ key }}{% if no_argument %}__1{% endif %}"{% if key == lookup %} selected{% endif %}>{{ display }}</option>
                     {% endfor %}
                 </select>
-            </div><input type="text" name="_filter_value_{{ loop.index }}" class="filter-value" value="{{ value }}">
+            </div><input type="text" aria-label="Filter value" name="_filter_value_{{ loop.index }}" class="filter-value" value="{{ value }}">
         </div>
     {% endfor %}
     <div class="filter-row">
         <div class="select-wrapper">
-            <select name="_filter_column">
+            <select aria-label="Column" name="_filter_column">
                 <option value="">- column -</option>
                 {% for column in filter_columns %}
                       <option>{{ column }}</option>
                 {% endfor %}
             </select>
         </div><div class="select-wrapper filter-op">
-            <select name="_filter_op">
+            <select aria-label="Condition" name="_filter_op">
                 {% for key, display, no_argument in filters.lookups() %}
                     <option value="{{ key }}{% if no_argument %}__1{% endif %}">{{ display }}</option>
                 {% endfor %}
             </select>
-        </div><input type="text" name="_filter_value" class="filter-value">
+        </div><input type="text" aria-label="Filter value" name="_filter_value" class="filter-value">
     </div>
     <div class="filter-row">
         {% if is_sortable %}
@@ -126,16 +126,21 @@
     <p><a class="not-underlined" title="{{ query.sql }}" href="{{ urls.database(database) }}?{{ {'sql': query.sql}|urlencode|safe }}{% if query.params %}&amp;{{ query.params|urlencode|safe }}{% endif %}">&#x270e; <span class="underlined">View and edit SQL</span></a></p>
 {% endif %}
 
-<h2>Data</h2>
-
-{% if count or human_description_en %}
-    <h3>{% if count or count == 0 %}{{ "{:,}".format(count) }} row{% if count == 1 %}{% else %}s{% endif %}{% endif %}
+<div class="data-summary">
+    <h2>
+        {% if filtered_table_rows_count is number %}
+            {{ "{:,}".format(filtered_table_rows_count) }} row{% if filtered_table_rows_count != 1 %}s{% endif %}
+        {% else %}Data{% endif %}
         {% if human_description_en %}{{ human_description_en }}{% endif %}
-    </h3>
-{% endif %}
-
-
-<p class="export-links">This data as {% for name, url in renderers.items() %}<a href="{{ url }}">{{ name }}</a>{{ ", " if not loop.last }}{% endfor %}{% if display_rows %}, <a href="{{ url_csv }}">CSV</a>{% endif %}</p>
+    </h2>
+    <p class="export-links">
+        Export
+        {% for name, url in renderers.items() %}
+            <a href="{{ url }}">{{ name|upper }}</a>
+        {% endfor %}
+        {% if display_rows %}<a href="{{ url_csv }}">CSV</a>{% endif %}
+    </p>
+</div>
 
 {% if suggested_facets %}
     {% include "_suggested_facets.html" %}

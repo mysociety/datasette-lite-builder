@@ -1,5 +1,5 @@
 {% import "_crumbs.html" as crumbs with context %}<!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <title>{% block title %}{% endblock %}</title>
     <link rel="stylesheet" href="{{ urls.static('app.css') }}?{{ app_css_hash }}">
@@ -17,36 +17,9 @@
 </head>
 <body class="{% block body_class %}{% endblock %}">
 <div class="not-footer">
-<div class="ms-header">
-        <nav class="ms-header__row">
-            <a class="ms-header__logo" href="https://www.mysociety.org">mySociety</a>
-        </nav>
-    </div>
-	
-    <header class="site-header">
-        <div class="container">
-            <h1>
-              {% block title_link %}
-              {% if database %}
-              {% set first_database = database %}
-              {% else %}
-              {% set first_database = databases[0].name %}
-
-              {% endif %}
-                <a href="{{ first_database }}/">Datasette Explorer</a>
-              {% endblock %}
-            </h1>
-            <div class="nav-position">
-                <nav role="navigation" class="site-nav nav-collapse">
-                    <ul>
-                      {% block top_links %}
-                      <li><a href="#">About</a></li>
-                      {% endblock %}
-                    </ul>
-                </nav>
-            </div>
-        </div>
-    </header>
+<header class="site-header">
+    <nav aria-label="Main">{% include "_masthead.html" %}</nav>
+</header>
 
 {% block messages %}
 {% if show_messages %}
@@ -56,16 +29,10 @@
 {% endif %}
 {% endblock %}
 
-    <div class="page-wrapper" >
-        <div class="page">
-            <div class="main-content-column-full-width">
-                <main role="main" class="main-content">
-                    {% block content %}
-                    {% endblock %}
-                </main>
-            </div>
-        </div>
-    </div>
+<main class="main-content">
+    {% block content %}{% endblock %}
+</main>
+</div>
 
 {% include "_footer.html" %}
 
