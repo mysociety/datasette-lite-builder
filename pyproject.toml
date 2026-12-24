@@ -26,7 +26,7 @@ pylint = "^4.0"
 black = "^26.1"
 pyright = "^1.1"
 playwright = "^1.37.0"
-pytest-playwright = "^0.7.0"
+pytest-playwright = ">=0.7,<0.11"
 
 [build-system]
 requires = ["poetry-core>=1.0.0"]
