@@ -1,0 +1,194 @@
+--- a/webworker.js
++++ b/webworker.js
+@@ -1,3 +1,4 @@
++// Modified by Datasette Lite Builder for templates and datapackage metadata.
+ // webworker.js - runs Pyodide + Datasette in a dedicated Web Worker.
+ //
+ // The shell page (index.html) owns this worker. Once Datasette has started, the
+@@ -9,6 +10,9 @@
+ // Python source lives in String.raw blocks so the pure-Python unit tests can
+ // extract and exercise the exact code that runs in the browser. Constraint:
+ // those blocks must contain no backticks and no "${".
++
++import {publishedFile, validateStartup} from "./publishing.js";
++import metadataHelpers from "./metadata.js";
+ 
+ const PYODIDE_VERSION = "314.0.8";
+ const PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
+@@ -81,7 +85,7 @@
+   const step = startStep("Downloading " + url);
+   let response;
+   try {
+-    response = await fetch(url);
++    response = await fetch(url, {redirect: "error", credentials: "omit"});
+   } catch (error) {
+     throw new Error(`Could not load ${url}: ${(error && error.message) || error}`);
+   }
+@@ -1060,7 +1064,7 @@
+             ))
+         use_pysqlite3_as_sqlite3()
+ with step("Installing Datasette") as install_step:
+-    # One call, so that all three are looked up and downloaded together.
++    # One call, so that all four are looked up and downloaded together.
+     # They cannot go in the call that installs Datasette as well: micropip
+     # resolves the requirements of one call concurrently, and a dependency
+     # of Datasette that asks for any idna can be given the one bundled with
+@@ -1068,7 +1072,8 @@
+     await micropip.install([
+         # Pyodide bundles idna 3.11, but httpx2 (used by Datasette 1.0 alphas) needs >=3.18
+         "idna>=3.18",
+-        "python-multipart==0.0.15",
++        "python-multipart==0.0.37",
++        "setuptools==84.1.0",
+         # To avoid possible 'from typing_extensions import deprecated' error:
+         "typing-extensions>=4.12.2",
+     ])
+@@ -1093,15 +1098,7 @@
+         ))
+         await micropip.install(source_dependencies, pre=True)
+     else:
+-        try:
+-            await micropip.install(settings["datasette_to_install"], pre=settings["pre"])
+-        except ValueError:
+-            # Older Datasette releases: workaround for "Requested 'h11<0.13,>=0.11',
+-            # but h11==0.13.0 is already installed". Only used as a fallback, as
+-            # recent releases don't need these pins
+-            await micropip.install("h11==0.12.0")
+-            await micropip.install("httpx==0.23")
+-            await micropip.install(settings["datasette_to_install"], pre=settings["pre"])
++        await micropip.install(settings["datasette_to_install"], pre=settings["pre"])
+         renameStep(install_step, "Installing Datasette " + importlib.metadata.version("datasette"))
+ import re
+ 
+@@ -1606,6 +1603,26 @@
+     return pks, fks
+ 
+ 
++from urllib.parse import urlsplit, urljoin
++from datasette.utils import parse_metadata
++
++metadata = settings["default_metadata"]
++if settings["metadata_url"]:
++    content = (await fetch_bytes(settings["metadata_url"])).decode("utf-8")
++    if urlsplit(settings["metadata_url"]).path.endswith("datapackage.json"):
++        package = json.loads(content)
++        imported = set(table_names_for(sources).values())
++        database_name = "data" if imported and names == ["data.db"] else None
++        metadata.update(datapackage_to_metadata(package, database_name))
++        if imported and (database_name or package["name"] == "data"):
++            relationships = datapackage_keys(package, imported)
++            if not settings["pks"]:
++                settings["pks"] = relationships.primary_keys
++            if not settings["fks"]:
++                settings["fks"] = relationships.foreign_keys
++    else:
++        metadata.update(published_metadata(parse_metadata(content)))
++
+ # Parsed now so that a typo is reported before anything is imported
+ RELATIONSHIP_PKS = [(value, parse_pk(value)) for value in settings["pks"]]
+ RELATIONSHIP_FKS = [
+@@ -1688,14 +1705,22 @@
+     del db
+ 
+ starting_step = startStep("Starting Datasette")
+-metadata = {
+-    "about": "Datasette Lite",
+-    "about_url": "https://github.com/simonw/datasette-lite"
+-}
+-from datasette.utils import parse_metadata
+-if settings["metadata_url"]:
+-    content = (await fetch_bytes(settings["metadata_url"])).decode("utf-8")
+-    metadata = parse_metadata(content)
++from pathlib import Path
++
++for filename, contents in settings["theme_files"].items():
++    path = Path(filename)
++    path.parent.mkdir(parents=True, exist_ok=True)
++    path.write_text(contents)
++
++# Stylesheets live alongside the shell, outside the per-tab ASGI route.
++for index, entry in enumerate(metadata.get("extra_css_urls", [])):
++    url = entry if isinstance(entry, str) else entry["url"]
++    if url.lstrip("/") in settings["theme_files"]:
++        absolute = urljoin(settings["site_url"], url.lstrip("/"))
++        if isinstance(entry, str):
++            metadata["extra_css_urls"][index] = absolute
++        else:
++            entry["url"] = absolute
+ config = None
+ if settings["config_url"]:
+     content = (await fetch_bytes(settings["config_url"])).decode("utf-8")
+@@ -1852,7 +1877,7 @@
+ if settings["export"]:
+     register_export_plugin()
+ 
+-datasette_kwargs = {}
++datasette_kwargs = {"template_dir": "templates"}
+ if register_datasette_lite_plugin():
+     # Manage plugins creates a new Datasette on each in-place change. Give
+     # them the same internal database so saved labels survive. /tmp is
+@@ -2283,6 +2308,7 @@
+ }
+ 
+ async function startDatasette(settings) {
++  validateStartup(settings);
+   let toLoad = [];
+   let sources = [];
+   const repos = settings.repos || [];
+@@ -2373,10 +2399,8 @@
+     sources.unshift(["repo", repoFiles.flat()]);
+   }
+   finishStep("pyodide");
+-  // One call, so the packages download together. setuptools is for
+-  // pkg_resources. What Pyodide reports as it loads them goes to the console.
+-  const packagesStep = startStep("Loading micropip and setuptools");
+-  await pyodide.loadPackage(['micropip', 'setuptools'], {
++  const packagesStep = startStep("Loading micropip");
++  await pyodide.loadPackage(["micropip"], {
+     messageCallback: (line) => console.log({line}),
+   });
+   finishStep(packagesStep);
+@@ -2394,6 +2418,9 @@
+     wheel_index: new URL("wheels", self.location.href).href,
+     installs,
+     metadata_url: settings.metadataUrl || null,
++    theme_files: settings.config_static || {},
++    default_metadata: settings.default_metadata || {},
++    site_url: new URL("./", self.location.href).href,
+     config_url: settings.configUrl || null,
+     config_pairs: settings.configPairs || [],
+     pks: settings.pks || [],
+@@ -2405,6 +2432,7 @@
+     base_url: settings.baseUrl,
+   }));
+   await pyodide.runPythonAsync(BRIDGE_PY);
++  await pyodide.runPythonAsync(metadataHelpers);
+   await pyodide.runPythonAsync(STARTUP_PY);
+   await pyodide.runPythonAsync(HANDLE_PY);
+   await pyodide.runPythonAsync(LOAD_PY);
+@@ -2421,6 +2449,7 @@
+ // show, or to {reload: true} if this can only be done by loading the page
+ // again with the file in its URL - see LOAD_PY.
+ async function loadMore(param, url) {
++  url = publishedFile(param, url);
+   let path;
+   if (param == 'url') {
+     const urls = [...loadedSqliteUrls, url];
+@@ -2536,16 +2565,7 @@
+     return;
+   }
+   if (data.type == 'plugins') {
+-    // The Manage plugins dialog: change the ?install= values of the running
+-    // Datasette. result is "ok", or "restart" if that takes a new worker -
+-    // see change_plugins()
+-    try {
+-      await readyPromise;
+-      const result = await self.pyChangePlugins(JSON.stringify(parseInstalls(data.installUrls)));
+-      self.postMessage({type: 'plugins-changed', result});
+-    } catch (error) {
+-      self.postMessage({type: 'plugins-changed', error: (error && error.message) || String(error)});
+-    }
++    self.postMessage({type: 'plugins-changed', error: "Plugin installation is disabled."});
+     return;
+   }
+   if (data.type == 'cancel') {

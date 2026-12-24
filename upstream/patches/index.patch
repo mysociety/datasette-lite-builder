@@ -1,0 +1,71 @@
+--- a/index.html
++++ b/index.html
+@@ -1,3 +1,4 @@
++<!-- Adapted from Datasette Lite for builder theme blocks. -->
+ <!DOCTYPE html>
+ <html>
+ <head>
+@@ -176,26 +177,54 @@
+   display: none;
+ }
+ </style>
+-<script defer data-domain="lite.datasette.io" src="https://plausible.io/js/script.manual.js"></script>
+-<script>window.plausible = window.plausible || function() { (window.plausible.q = window.plausible.q || []).push(arguments) }</script>
++{% block jinja_variables %}{% endblock %}
++{% block css_head %}{% endblock %}
++{% block analytics_head %}{% endblock %}
+ </head>
+ <body>
+-
++{% block loading_banner %}
+ <header id="shell-header">Datasette Lite</header>
+-
++{% endblock %}
+ <main id="shell-content">
+   <div id="loading-indicator">
+-    <h1>Loading Datasette</h1>
++    {% block above_loading %}<h1>Loading Datasette</h1>{% endblock %}
++    {% block loading_spinner %}{% endblock %}
++    {% block above_textarea %}{% endblock %}
+     <ol id="loading-logs" role="log" aria-label="Startup progress"><li><span class="step-label">Loading Python (Pyodide)</span><span class="step-detail" aria-hidden="true"></span></li></ol>
++{% block loading_note %}
+     <p id="loading-note">Datasette is starting up inside your browser, using Python compiled to WebAssembly. Your data downloads while Python loads. The first visit takes longest - after that most of it comes from your browser's cache.</p>
++{% endblock %}
+   </div>
+   <div id="output"></div>
+ </main>
+ 
+-<footer id="shell-footer"></footer>
+-
++{% block loading_buttons %}<footer id="shell-footer"></footer>{% endblock %}
+ <iframe id="datasette" title="Datasette"></iframe>
+-
+-<script src="shell.js"></script>
++  {% include "params.html" %}
++
++  {% block post_params %}
++  <!-- Add a script here if modifying any params -->
++  <!-- You have access to urlParams and processedParams -->
++  {% endblock post_params %}
++
++
++  {% block add_templates %}
++  <script>
++    processedParams.config_static = {{ config_static | tojson }};
++  </script>
++  {% endblock add_templates %}
++
++  {% block default_metadata %}
++  <script>
++    processedParams.default_metadata = {
++      "about": "Datasette Explorer",
++      "about_url": "https://github.com/simonw/datasette-lite",
++    }
++  </script>
++  {% endblock %}
++
++
++{% block analytics_script %}{% endblock %}
++<script type="module" src="shell.js" data-datasette="{{ datasette_version }}"></script>
+ </body>
+ </html>
