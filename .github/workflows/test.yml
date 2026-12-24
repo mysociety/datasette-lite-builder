@@ -6,6 +6,8 @@ on:
       - main
   pull_request:
   workflow_call:
+  schedule:
+    - cron: "30 6 * * 1"
 
 permissions:
   contents: read
@@ -13,21 +15,37 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14"]
     steps:
-    - uses: actions/checkout@v3
-    - name: Install Poetry
-      uses: snok/install-poetry@v1
-    - name: Set up Python 3.9
-      uses: actions/setup-python@v3
-      with:
-        python-version: "3.9"
-        cache: 'poetry'
-    - name: Install dependencies
-      run: poetry install -v
-    - name: Cache Playwright browsers
-      uses: actions/cache@v3
-      with:
-        path: ~/.cache/ms-playwright/
-        key: ${{ runner.os }}-browsers
-    - name: Install dependencies
-      run: poetry run script/test
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+        with:
+          version: "2.5.3"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: ${{ matrix.python }}
+          cache: poetry
+      - run: poetry env use python
+      - run: poetry install
+      - run: poetry run pytest -m "not browser"
+      - name: Test generated site in Chromium
+        if: matrix.python == '3.11'
+        run: |
+          poetry run playwright install --with-deps chromium
+          BROWSER_REQUIREMENTS="$RUNNER_TEMP/browser.txt" poetry run pytest -m browser
+      - name: Audit locked and browser Python dependencies
+        if: matrix.python == '3.11'
+        run: |
+          python - <<'PYTHON' > "$RUNNER_TEMP/locked.txt"
+          import tomllib
+          with open("poetry.lock", "rb") as lock:
+              for package in tomllib.load(lock)["package"]:
+                  print(f"{package['name']}=={package['version']}")
+          PYTHON
+          pipx run --spec pip-audit==2.10.1 pip-audit --strict --disable-pip --no-deps -r "$RUNNER_TEMP/locked.txt"
+          # Arrow IPC pre-buffering is unavailable in Python https://osv.dev/vulnerability/PYSEC-2026-113
+          pipx run --spec pip-audit==2.10.1 pip-audit --strict --disable-pip --no-deps -r "$RUNNER_TEMP/browser.txt" --ignore-vuln PYSEC-2026-113
