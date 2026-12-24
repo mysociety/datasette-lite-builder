@@ -4,38 +4,79 @@
 
 This is a builder to construct custom versions of Datasette lite. Primarily for a mySociety themed version but it can be used more generally.
 
+## Requirements
+
+The builder requires Python 3.11 or later. From a checkout, run `poetry install`
+and use `poetry run python -m datasette_lite_builder --help`.
+
+The generated site runs its own Python in the browser. See the
+[upgrade guide](UPGRADE.md) for migration steps, the upstream Datasette Lite
+review and deployment checks. Maintainers can use the [upstream update script](UPGRADE.md#updating-the-vendored-files) to refresh the browser files and reapply local patches.
+
 ## Usage
 
-There are two options on the CLI `build` and `serve`. Both take:
+Run a local preview at http://localhost:4000/ with the new browser runtime.
 
-- `output-dir`: Directory to write the output. 
-- `config-dir`: Directory of config files for the datasette theme.
-- `theme`: Internal config folders - currently 'default' and 'mysoc'. `config-dir` takes priority.
-
-`build` creates a folder with an index.html and webworker.js (+ any required static files).
-`serve` does the same, but also creates a local preview server that refreshes on change to either `datasette_lite_builder` or the specified config dir. 
-
-More details through:
-
-```
-python -m datasette_lite_builder --help
+```sh
+poetry run python -m datasette_lite_builder serve --theme mysoc
 ```
 
-Everything in the config dir will be transferred to the internal filespace (these are packaged in the rendered file). You can include a `templates` folder [as described in the datasette docs](https://docs.datasette.io/en/stable/custom_templates.html). An additional template option `lite_index.html` can override the host template file for adjusting the initial loading screen. 
+Build the same site for static hosting.
 
-Anything in the 'static' directory is directly copied across the `output-dir` - use this for images required for a theme. 
+```sh
+poetry run python -m datasette_lite_builder build --theme mysoc --output-dir _site
+```
+
+Both commands accept `--theme default` or `--theme mysoc`. Pass `--config-dir PATH`
+to supply your own theme instead. Use `--serve-dir` to change the preview
+directory. The preview server rebuilds the site when theme files change.
+
+The builder uses Datasette 0.65.7 with the Datasette Lite service worker.
+Publish the **entire output directory**. The site needs HTTPS or
+localhost, browser service worker support and network access for Pyodide
+and Python packages. Use a dedicated path for each deployment.
+
+## Themes
+
+Use a trusted theme directory. The builder embeds files ending in `.html`,
+`.jinja` or `.jinja2` from `templates/` and CSS files outside `static/`.
+See the [Datasette template guide](https://docs.datasette.io/en/stable/custom_templates.html).
+Use `templates/lite_index.html` to customise the loading screen.
+
+The builder copies web assets such as images, fonts, stylesheets and scripts
+from `static/`. It skips hidden files, hidden directories and symbolic links.
+Keep secrets outside the theme. Build into a fresh directory outside the theme
+because the builder preserves existing output files.
 
 ### GitHub Action
 
 This repo can also be used as a step in a Github Action. This is meant for injecting a datasette instance as part of a static site that is primarily rendered from a separate framework. 
 
-See the [separate readme](ACTION_README.md) for more details. 
+The build step only needs `contents: read`. See the [separate readme](ACTION_README.md) for more details.
 
-## Changes over base datasette lite
+## Published data
 
-* Restructured the python and javascript into seperate files.
-* Template files can be packaged to customise datasette lite.
-* Loading page can be customised, by default it will look similar but there are more jinja blocks defines to remove or modify content. 
-* Custom version of the `table.js` to work within datasette lite.
-* CSS and JS files loaded from within the internal file structure (or datasette itself) will be injected in by javascript (no longer requires the datasette css to be specified in the lite_index).
-* If the metadata_url parameter is `datapackage.json`, it will adjust the frictionless datapackage standard to what datasette expects. Additional datasette parameters can be set on the database or table level through adding items to a `datasette`` level under `custom`.
+Place public data and metadata under the generated site's directory, outside
+`app/`. File URLs must use HTTP or HTTPS and match the selected format. Use
+letters, digits, dots, underscores and hyphens in filenames. Credentials,
+query strings, fragments and redirects are unsupported. Both themes also
+accept files at `https://pages.mysociety.org/REPO/data/PACKAGE/VERSION/FILE`.
+The mySociety theme accepts `?mysoc=REPO/PACKAGE/VERSION`.
+
+Visitors can run interactive SQL queries. Links cannot install plugins,
+load SQL scripts, change the runtime or supply configuration. See the
+[upgrade guide](UPGRADE.md#published-links) for affected parameters.
+
+## Data packages
+
+Use `?url=places.sqlite&metadata=datapackage.json#/places` to load a database
+with [Frictionless](https://specs.frictionlessdata.io/data-package/) metadata.
+The package name should match the database name. Both database and table
+metadata accept display overrides in `custom.datasette`. The mySociety theme orders
+tables by `custom.dataset_order`.
+
+To import CSV and JSON together, try
+`?csv=towns.csv&json=areas.json&metadata=datapackage.json#/data/towns`.
+If resource names match the imported table names, the builder can turn
+schema keys into browsable links. See the [upgrade guide](UPGRADE.md) for
+the supported keys and overrides.
