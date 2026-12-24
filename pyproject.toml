@@ -14,21 +14,23 @@ include = [
 [tool.poetry_bumpversion.file."src/datasette_lite_builder/__init__.py"]
 
 [tool.poetry.dependencies]
-python = "^3.9"
+python = "^3.11"
 jinja2 = "^3.1.2"
 click = "^8.1.7"
-watchdog = "^3.0.0"
+watchdog = "^6.0"
 
 [tool.poetry.group.dev.dependencies]
-pytest = "^7.1.2"
-pytest-cov = "^3.0.0"
-pylint = "^2.12.2"
-black = "^22.3.0"
+pytest = "^9.0.3"
+pytest-cov = "^7.0"
+pylint = "^4.0"
+black = "^26.1"
 pyright = "^1.1"
-toml = "^0.10.2"
 playwright = "^1.37.0"
-pytest-playwright = "0.3.0"
+pytest-playwright = "^0.7.0"
 
 [build-system]
 requires = ["poetry-core>=1.0.0"]
 build-backend = "poetry.core.masonry.api"
+
+[tool.pytest.ini_options]
+markers = ["browser: requires Chromium and external Datasette Lite services"]

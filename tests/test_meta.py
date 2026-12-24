@@ -1,13 +1,12 @@
-"""
-Run meta tests on package (apply to muliple packages)
+from __future__ import annotations
 
-"""
+import tomllib
 from pathlib import Path
+
 import datasette_lite_builder as package
-import toml
 
 
-def test_version_in_workflow():
+def test_version_in_workflow() -> None:
     """
     Check if the current version is mentioned in the changelog
     """
@@ -18,11 +17,13 @@ def test_version_in_workflow():
     assert format in change_log
 
 
-def test_versions_are_in_sync():
-    """Checks if the pyproject.toml and package.__init__.py __version__ are in sync."""
+def test_versions_are_in_sync() -> None:
+    """
+    Check that the package and project versions match.
+    """
 
     path = Path(__file__).resolve().parents[1] / "pyproject.toml"
-    pyproject = toml.loads(open(str(path), encoding="utf-8").read())
+    pyproject = tomllib.loads(path.read_text(encoding="utf-8"))
     pyproject_version = pyproject["tool"]["poetry"]["version"]
 
     package_init_version = package.__version__
