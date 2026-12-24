@@ -1,0 +1,11 @@
+<script>
+  const urlParams = new URLSearchParams(location.search);
+  const processedParams = {
+    initialUrl: urlParams.get("url"),
+    memory: !!urlParams.get("memory"),
+    csvUrls: urlParams.getAll("csv"),
+    jsonUrls: urlParams.getAll("json"),
+    parquetUrls: urlParams.getAll("parquet"),
+    metadataUrl: urlParams.get("metadata"),
+  };
+</script>
