@@ -1,11 +1,15 @@
+from __future__ import annotations
+
+from pathlib import Path
+
 import click
+
 from .build import build_all, dir_from_theme
 from .serve import Rebuilder
-from pathlib import Path
 
 
 @click.group()
-def cli():
+def cli() -> None:
     pass
 
 
@@ -13,7 +17,7 @@ def cli():
 @click.option("--output-dir", default="_site")
 @click.option("--theme", default="default")
 @click.option("--config-dir", default="")
-def build(output_dir: str, theme: str, config_dir: str):
+def build(output_dir: str, theme: str, config_dir: str) -> None:
 
     if config_dir == "":
         config_path = dir_from_theme(theme)
@@ -27,7 +31,7 @@ def build(output_dir: str, theme: str, config_dir: str):
 @click.option("--serve-dir", default="_site")
 @click.option("--theme", default="default")
 @click.option("--config-dir", default="")
-def serve(serve_dir: str, theme: str, config_dir: str):
+def serve(serve_dir: str, theme: str, config_dir: str) -> None:
 
     if config_dir == "":
         config_path = dir_from_theme(theme)
@@ -38,7 +42,7 @@ def serve(serve_dir: str, theme: str, config_dir: str):
         port=4000,
         customization_path=config_path,
         serve_path=Path(serve_dir),
-        watch_folders=[Path("src"), Path(config_dir)],
+        watch_folders=[Path(__file__).parent] + ([config_path] if config_dir else []),
     ).run()
 
 
