@@ -1,0 +1,4 @@
+upstream/** text eol=lf
+upstream/patches/*.patch whitespace=-blank-at-eol
+src/datasette_lite_builder/jinja_templates/upstream/** text eol=lf
+script/update-upstream text eol=lf
