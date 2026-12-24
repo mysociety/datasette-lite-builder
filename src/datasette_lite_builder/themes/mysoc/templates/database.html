@@ -41,7 +41,7 @@
 
 {% if allow_execute_sql %}
 <form class="sql" action="{{ urls.database(database) }}" method="get">
-    <h3>Custom SQL query</h3>
+    <h2><label for="sql-editor">Custom SQL query</label></h2>
     <p><textarea id="sql-editor"
             name="sql">{% if tables %}select * from {{ tables[0].name|escape_sqlite }}{% else %}select sqlite_version(){% endif %}</textarea>
     </p>
@@ -75,23 +75,27 @@
 </ul>
 {% endif %}
 
+{% set table_info = metadata.get("tables", {}) %}
 {% if tables %}
-<h3 id="tables">Tables</h3>
+<h2 id="tables">Tables</h2>
 {% endif %}
+{% set ordered = [] %}
 {% for table in tables %}
-    {% set table_metadata = metadata.get("tables", {}).get(table.name, {"dataset_order": 999}) %}
-    {% set dataset_order = table_metadata.get("dataset_order", loop.index0) %}
-    {% set _ = table.__setitem__("dataset_order", dataset_order) %}
+    {% set info = table_info.get(table.name, {}) %}
+    {% set _ = ordered.append({"table": table, "order": info.get("dataset_order", loop.index0 if info else 999)|int}) %}
 {% endfor %}
-    {% for table in tables|sort(attribute="dataset_order") %}
+{% for item in ordered|sort(attribute="order") %}
+{% set table = item.table %}
 {% if show_hidden or not table.hidden %}
 <div class="db-table">
-    {% set table_metadata = metadata.get("tables", {}).get(table.name, {}) %}
+    {% set table_metadata = table_info.get(table.name, {}) %}
     <h3><a href="{{ urls.table(database, table.name) }}">{{ table_metadata.get("title", table.name) }}</a>{% if
         table.private %} 🔒{% endif %}{% if
         table.hidden %}<em> (hidden)</em>{% endif %}</h3>
     {% if table_metadata.get("description_html") %}
-    <p>{{ table_metadata["description_html"] }}</p>
+    {{ table_metadata["description_html"]|safe }}
+    {% elif table_metadata.get("description") %}
+    <p>{{ table_metadata["description"] }}</p>
     {% endif %}
 </div>
 {% endif %}
